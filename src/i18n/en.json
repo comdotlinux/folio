@@ -31,7 +31,6 @@
   "%1 will be deleted permanently. This can't be undone.": "%1 will be deleted permanently. This can't be undone.",
   "%1 · %2": "%1 · %2",
   "%1 × %2": "%1 × %2",
-  "%1 → %2": "%1 → %2",
   "%1: %2": "%1: %2",
   "%Ln items": {
     "one": "%Ln item",
@@ -41,9 +40,9 @@
     "one": "%Ln item will be deleted permanently. This can't be undone.",
     "other": "%Ln items will be deleted permanently. This can't be undone."
   },
-  "%Ln names change, like %1": {
-    "one": "%Ln name changes, like %1",
-    "other": "%Ln names change, like %1"
+  "%Ln names change.": {
+    "one": "%Ln name changes.",
+    "other": "%Ln names change."
   },
   "A folder here is already called %1.": "A folder here is already called %1.",
   "A folder, or a server's address like sftp://host/": "A folder, or a server's address like sftp://host/",
@@ -82,6 +81,7 @@
   "Clear Recents": "Clear Recents",
   "Clear queue": "Clear queue",
   "Clear what waits behind it": "Clear what waits behind it",
+  "Click a name to put it in Replace.": "Click a name to put it in Replace.",
   "Close": "Close",
   "Close the right pane": "Close the right pane",
   "Close this pane": "Close this pane",
@@ -167,6 +167,7 @@
   "Couldn't start a terminal: xdg-terminal-exec isn't installed.": "Couldn't start a terminal: xdg-terminal-exec isn't installed.",
   "Couldn't unmount %1: %2": "Couldn't unmount %1: %2",
   "Created": "Created",
+  "Current": "Current",
   "Cut": "Cut",
   "Delete": "Delete",
   "Delete for good?": "Delete for good?",
@@ -256,6 +257,7 @@
   "Hide": "Hide",
   "Hide Hidden Files": "Hide Hidden Files",
   "Home": "Home",
+  "Include extension": "Include extension",
   "Into a folder / back out": "Into a folder / back out",
   "Keep Both": "Keep Both",
   "Keyboard shortcuts": "Keyboard shortcuts",
@@ -306,6 +308,7 @@
   },
   "Moving around": "Moving around",
   "Name": "Name",
+  "New": "New",
   "New Folder": "New Folder",
   "New folder": "New folder",
   "New window": "New window",
@@ -491,6 +494,7 @@
   "Try again once the work under way is done.": "Try again once the work under way is done.",
   "Two items would be named %1.": "Two items would be named %1.",
   "Type a path or a server's address": "Type a path or a server's address",
+  "Type what to replace it with.": "Type what to replace it with.",
   "Type what to replace.": "Type what to replace.",
   "Undid compressing into %1.": "Undid compressing into %1.",
   "Undid copying %Ln items.": {

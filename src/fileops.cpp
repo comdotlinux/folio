@@ -2196,6 +2196,14 @@ static QString beside(const QString &path, const QString &name) {
     return folder.endsWith(u'/') ? folder + name : folder + u'/' + name;
 }
 
+// All of the name `withExtension`, else what's before its extension. Only a
+// name with one is looked up on the drive, as a folder has none.
+QString FileOps::searchedPart(const QString &path, bool withExtension) {
+    const QString name = QFileInfo(path).fileName();
+    const int dot = withExtension ? -1 : extensionStart(name, false);
+    return dot > 0 && !QFileInfo(path).isDir() ? name.left(dot) : name;
+}
+
 std::optional<FileOps::Step> FileOps::renameOne(const QString &path, const QString &name, QString *error) {
     const QFileInfo info(path);
     const QString destination = beside(path, name);
@@ -2234,7 +2242,8 @@ QString FileOps::rename(const QString &path, const QString &name) {
 }
 
 QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths, const QString &find,
-                                                        const QString &replace, bool regex, QString *problem) {
+                                                        const QString &replace, bool regex, bool withExtension,
+                                                        QString *problem, bool *empty) {
     const auto refuse = [problem](const QString &why) {
         *problem = why;
         return QList<std::pair<QString, QString>>();
@@ -2256,7 +2265,8 @@ QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths
     QSet<QString> names;
     for (const QString &path : paths) {
         const QString old = QFileInfo(path).fileName();
-        QString name = old;
+        const QString part = searchedPart(path, withExtension);
+        QString name = part;
         if (regex) {
             // A match PCRE2 gives up on (one backtracking too long) ends the
             // matches early, which only isValid() says after: replace()
@@ -2275,10 +2285,15 @@ QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths
         } else {
             name.replace(find, replace);
         }
-        if (name == old)
+        if (name == part)
             continue;
-        if (name.trimmed().isEmpty())
+        // Nothing left, or nothing but the extension kept (".png").
+        if (name.trimmed().isEmpty()) {
+            if (empty)
+                *empty = true;
             return refuse(tr("A name can't be empty."));
+        }
+        name += old.mid(part.size());
         if (name.contains('/'))
             return refuse(tr("A name can't contain \"/\"."));
         // QFile::rename() would cut the name short at it.
@@ -2297,18 +2312,30 @@ QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths
 }
 
 QVariantMap FileOps::renamePreview(const QStringList &paths, const QString &find, const QString &replace,
-                                   bool regex) const {
+                                   bool regex, bool withExtension) const {
     QString problem;
-    const QList<std::pair<QString, QString>> renames = planRenames(paths, find, replace, regex, &problem);
-    const QString example = renames.isEmpty()
-                                ? QString()
-                                : tr("%1 → %2").arg(QFileInfo(renames.first().first).fileName(), renames.first().second);
-    return {{"count", int(renames.size())}, {"example", example}, {"problem", problem}};
+    bool empty = false;
+    const QList<std::pair<QString, QString>> renames =
+        planRenames(paths, find, replace, regex, withExtension, &problem, &empty);
+    // The renames are in the items' order, less those that keep their name.
+    QVariantList names;
+    names.reserve(paths.size());
+    qsizetype next = 0;
+    for (const QString &path : paths) {
+        const QString from = QFileInfo(path).fileName();
+        QString to = from;
+        if (next < renames.size() && renames.at(next).first == path)
+            to = renames.at(next++).second;
+        names << QVariantMap{{"from", from}, {"to", to}};
+    }
+    return {{"count", int(renames.size())}, {"names", names}, {"problem", problem}, {"empty", empty}};
 }
 
-QString FileOps::renameAll(const QStringList &paths, const QString &find, const QString &replace, bool regex) {
+QString FileOps::renameAll(const QStringList &paths, const QString &find, const QString &replace, bool regex,
+                           bool withExtension) {
     QString problem;
-    const QList<std::pair<QString, QString>> renames = planRenames(paths, find, replace, regex, &problem);
+    const QList<std::pair<QString, QString>> renames =
+        planRenames(paths, find, replace, regex, withExtension, &problem);
     if (renames.isEmpty())
         return problem;
     if (!canStart(Lane::Files) || overlapsActiveWork(paths))
