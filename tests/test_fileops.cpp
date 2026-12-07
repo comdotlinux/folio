@@ -17,6 +17,7 @@
 #include <random>
 #include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 
 #include "filemanager1.h"
 
@@ -4435,6 +4436,73 @@ private slots:
         // Once it's done, they're renamed.
         QCOMPARE(ops.renameAll(paths, "a ", "x-", false, false), QString());
         QCOMPARE(QDir(dir.path()).entryList(QDir::Files), QStringList({"x-1.txt", "x-2.txt"}));
+
+        // Nor while a copy is on its way to one of the new names.
+        QTemporaryDir from;
+        write(from.filePath("y-1.txt"), "y");
+        copying.copy({from.filePath("y-1.txt")});
+        copying.paste(dir.path());
+        QVERIFY(!copying.busy().isEmpty());
+        const QStringList renamedPaths{dir.filePath("x-1.txt"), dir.filePath("x-2.txt")};
+        QCOMPARE(ops.renameAll(renamedPaths, "x-", "y-", false, false),
+                 QString("Try again once the work under way is done."));
+        QTRY_VERIFY(copying.busy().isEmpty());
+        QCOMPARE(ops.renameAll(renamedPaths, "x-", "y-", false, false), QString("y-1.txt already exists here."));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files), QStringList({"x-1.txt", "x-2.txt", "y-1.txt"}));
+    }
+
+    void renameAllRefusesNamesTheDriveTakesForOne()
+    {
+        // Where case counts, a.txt and A.txt are two names.
+        QTemporaryDir dir;
+        FileOps::forgetHistory();
+        write(dir.filePath("a1.txt"), "1");
+        write(dir.filePath("A2.txt"), "2");
+        const QStringList paths{dir.filePath("a1.txt"), dir.filePath("A2.txt")};
+        FileOps ops;
+        QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("problem").toString(), QString());
+        QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("count").toInt(), 2);
+
+        // On a drive that takes them for one (exFAT), the second would be
+        // refused with the first already renamed. No such drive is to hand
+        // here, so a link stands in for one: the first item's name in
+        // capitals reaches that item, as it would there.
+        QCOMPARE(::link(QFile::encodeName(paths.first()).constData(),
+                        QFile::encodeName(dir.filePath("A1.TXT")).constData()),
+                 0);
+        const QString clash("Two items would be named A.txt.");
+        QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("problem").toString(), clash);
+        QCOMPARE(ops.renameAll(paths, "\\d", "", true, false), clash);
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files, QDir::Name), QStringList({"A1.TXT", "A2.txt", "a1.txt"}));
+        QCOMPARE(ops.undoName(), QString());
+
+        QCOMPARE(ops.renamePreview(paths, "\\d", "x", true, false).value("problem").toString(),
+                 QString("Two items would be named Ax.txt."));
+        // Names that differ in more than case are still two there.
+        QCOMPARE(ops.renamePreview(paths, "^a", "b", true, false).value("problem").toString(), QString());
+        QCOMPARE(ops.renamePreview(paths, "^a", "b", true, false).value("count").toInt(), 1);
+
+        // The drive is asked with a name that has a letter to turn, past
+        // one that has none, and with other letters where there's no a to z.
+        const auto linked = [](const QString &path, const QString &as) {
+            return ::link(QFile::encodeName(path).constData(), QFile::encodeName(as).constData()) == 0;
+        };
+        QTemporaryDir digits, cyrillic;
+        for (const char *name : {"123", "a-x.txt", "A-y.txt"})
+            write(digits.filePath(name), name);
+        QVERIFY(linked(digits.filePath("a-x.txt"), digits.filePath("A-X.TXT")));
+        QCOMPARE(ops.renamePreview({digits.filePath("123"), digits.filePath("a-x.txt"), digits.filePath("A-y.txt")},
+                                   "-.", "", true, false)
+                     .value("problem")
+                     .toString(),
+                 clash);
+        write(cyrillic.filePath(QStringLiteral("файл1")), "1");
+        write(cyrillic.filePath(QStringLiteral("ФАЙЛ2")), "2");
+        const QStringList named{cyrillic.filePath(QStringLiteral("файл1")), cyrillic.filePath(QStringLiteral("ФАЙЛ2"))};
+        QCOMPARE(ops.renamePreview(named, "\\d", "", true, false).value("problem").toString(), QString());
+        QVERIFY(linked(named.first(), cyrillic.filePath(QStringLiteral("ФАЙЛ1"))));
+        QCOMPARE(ops.renamePreview(named, "\\d", "", true, false).value("problem").toString(),
+                 QStringLiteral("Two items would be named ФАЙЛ."));
     }
 
     void renameAllStoppedPartwayCanBeUndone()

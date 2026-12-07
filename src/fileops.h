@@ -177,8 +177,9 @@ public:
     // as {from, to}, now and after (as now while there's a problem), why it
     // can't, and whether that's a name left empty. Unless `withExtension`,
     // it asks the drive once for each item whose name has a dot past its
-    // start whether it's a folder, which has no extension; it reads nothing
-    // else there.
+    // start whether it's a folder, which has no extension, and, of two new
+    // names that differ only in case, whether the drive takes them for one;
+    // it reads nothing else there.
     Q_INVOKABLE QVariantMap renamePreview(const QStringList &paths, const QString &find, const QString &replace,
                                           bool regex, bool withExtension) const;
     // Renames them so, as one change to undo, never over another item.

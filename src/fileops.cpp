@@ -2241,6 +2241,31 @@ QString FileOps::rename(const QString &path, const QString &name) {
     return {};
 }
 
+// Whether the drive the items are on takes names that differ only in case
+// for one, as exFAT does: an item's own name, its case turned, then reaches
+// that item. A to z are turned, which every such drive heeds and not all
+// heed more; the other letters only in a name with none of those.
+// shortcut: says no when no item's name has a letter to turn, and the drive
+// then refuses the second of such names partway; ask the drive itself once
+// there's a way to.
+static bool caseBlind(const QStringList &paths) {
+    const auto turned = [](QString name, bool all) {
+        for (QChar &c : name)
+            if (all || c.unicode() < 128)
+                c = c.isLower() ? c.toUpper() : c.toLower();
+        return name;
+    };
+    for (const QString &path : paths) {
+        const QString name = QFileInfo(path).fileName();
+        QString other = turned(name, false);
+        if (other == name)
+            other = turned(name, true);
+        if (other != name && sameItem(path, beside(path, other)))
+            return true;
+    }
+    return false;
+}
+
 QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths, const QString &find,
                                                         const QString &replace, bool regex, bool withExtension,
                                                         QString *problem, bool *empty) {
@@ -2262,7 +2287,7 @@ QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths
                           .arg(pattern.errorString(), QString::number(pattern.patternErrorOffset())));
     // The pattern only ever makes a name; the item stays in its folder.
     QList<std::pair<QString, QString>> renames;
-    QSet<QString> names;
+    QSet<QString> names, folded;
     for (const QString &path : paths) {
         const QString old = QFileInfo(path).fileName();
         const QString part = searchedPart(path, withExtension);
@@ -2303,9 +2328,11 @@ QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths
             return refuse(tr("A name can't be \".\" or \"..\"."));
         if (QFile::encodeName(name).size() > NAME_MAX)
             return refuse(tr("%1 is too long for a name.").arg(name));
-        if (names.contains(name))
+        // Two that differ only in case are one name where the drive says so.
+        if (names.contains(name) || (folded.contains(name.toCaseFolded()) && caseBlind(paths)))
             return refuse(tr("Two items would be named %1.").arg(name));
         names.insert(name);
+        folded.insert(name.toCaseFolded());
         renames.append({path, name});
     }
     return renames;
@@ -2338,7 +2365,11 @@ QString FileOps::renameAll(const QStringList &paths, const QString &find, const 
         planRenames(paths, find, replace, regex, withExtension, &problem);
     if (renames.isEmpty())
         return problem;
-    if (!canStart(Lane::Files) || overlapsActiveWork(paths))
+    // The new names too: a copy under way may be about to make one.
+    QStringList touched = paths;
+    for (const auto &[path, name] : renames)
+        touched << beside(path, name);
+    if (!canStart(Lane::Files) || overlapsActiveWork(touched))
         return tr("Try again once the work under way is done.");
     // Every new name is free before anything's renamed, so a name that's
     // taken changes nothing. A swap or a chain (a to b while b goes on) is
