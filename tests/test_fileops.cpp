@@ -4477,6 +4477,12 @@ private slots:
         QCOMPARE(contents(dir.filePath("a.txt")), QByteArray("1"));
         QCOMPARE(contents(dir.filePath("A.txt")), QByteArray("2"));
         QCOMPARE(contents(dir.filePath("A1.TXT")), QByteArray("1"));
+
+        // Folders too.
+        QVERIFY(QDir(dir.path()).mkdir("d1"));
+        QVERIFY(QDir(dir.path()).mkdir("D2"));
+        QCOMPARE(ops.renameAll({dir.filePath("d1"), dir.filePath("D2")}, "\\d", "", true, false), QString());
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name), QStringList({"D", "d"}));
     }
 
     void renameAllRefusesNamesTheDriveTakesForOne()
@@ -4517,6 +4523,15 @@ private slots:
         // Names that differ in more than case are still two there.
         QCOMPARE(ops.renamePreview(paths, "^a", "b", true, false).value("problem").toString(), QString());
         QCOMPARE(ops.renamePreview(paths, "^a", "b", true, false).value("count").toInt(), 1);
+
+        // With a second link each, here in another folder, either could be
+        // reached through a hard link named in turned case; the folder's
+        // listing, which holds neither such name, tells.
+        for (const QString &path : paths)
+            QCOMPARE(::link(QFile::encodeName(path).constData(),
+                            QFile::encodeName(dir.filePath("linked " + QFileInfo(path).fileName())).constData()),
+                     0);
+        QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("problem").toString(), clash);
 
         // The drive is asked with a name that has a letter to turn, past
         // one that has none, and with other letters where there's no a to z.

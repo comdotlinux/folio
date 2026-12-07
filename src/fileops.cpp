@@ -2244,9 +2244,12 @@ QString FileOps::rename(const QString &path, const QString &name) {
 // Whether the drive the items are on takes names that differ only in case
 // for one, as exFAT does: an item's own name, its case turned, then reaches
 // that item. A to z are turned, which every such drive heeds and not all
-// heed more; the other letters only in a name with none of those. A turned
-// name the folder lists says nothing, as a hard link where case counts does
-// reach the item too: such a drive lists only the name as stored.
+// heed more; the other letters only in a name with none of those. Where case
+// counts, a hard link so named reaches a file too. For a file with more than
+// one link the folder's listing tells: it holds the turned name only where
+// case counts, as a drive that takes the two for one lists only the name as
+// stored. The folder is read only when no item tells without it, as listing
+// a big one on a network drive stalls the typing that asks.
 // shortcut: says no when no item's name has a letter to turn, and the drive
 // then refuses the second of such names partway; ask the drive itself once
 // there's a way to.
@@ -2257,19 +2260,32 @@ static bool caseBlind(const QStringList &paths) {
                 c = c.isLower() ? c.toUpper() : c.toLower();
         return name;
     };
-    // All in one folder, which planRenames() has made sure of.
-    const QStringList entries = QDir(QFileInfo(paths.first()).absolutePath())
-                                    .entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
-                                               QDir::Unsorted);
-    const QSet<QString> listed(entries.cbegin(), entries.cend());
+    QStringList linked;
     for (const QString &path : paths) {
         const QString name = QFileInfo(path).fileName();
         QString other = turned(name, false);
         if (other == name)
             other = turned(name, true);
-        if (other != name && !listed.contains(other) && sameItem(path, beside(path, other)))
+        struct stat item, there;
+        if (other == name || ::lstat(QFile::encodeName(path).constData(), &item) != 0
+            || ::lstat(QFile::encodeName(beside(path, other)).constData(), &there) != 0 || item.st_ino == 0
+            || item.st_dev != there.st_dev || item.st_ino != there.st_ino)
+            continue;
+        // A folder or a file with one link has no other name to be reached by.
+        if (S_ISDIR(item.st_mode) || item.st_nlink == 1)
             return true;
+        linked << other;
     }
+    if (linked.isEmpty())
+        return false;
+    // All in one folder, which planRenames() has made sure of.
+    const QStringList entries = QDir(QFileInfo(paths.first()).absolutePath())
+                                    .entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                                               QDir::Unsorted);
+    const QSet<QString> listed(entries.cbegin(), entries.cend());
+    for (const QString &other : linked)
+        if (!listed.contains(other))
+            return true;
     return false;
 }
 

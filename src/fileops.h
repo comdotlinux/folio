@@ -179,7 +179,8 @@ public:
     // it asks the drive once for each item whose name has a dot past its
     // start whether it's a folder, which has no extension, and, of two new
     // names that differ only in case, whether the drive takes them for one,
-    // which lists the folder; it reads nothing else there.
+    // which lists the folder only for files with more than one link; it reads
+    // nothing else there.
     Q_INVOKABLE QVariantMap renamePreview(const QStringList &paths, const QString &find, const QString &replace,
                                           bool regex, bool withExtension) const;
     // Renames them so, as one change to undo, never over another item.
