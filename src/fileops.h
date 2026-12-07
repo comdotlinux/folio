@@ -170,6 +170,16 @@ public:
     Q_INVOKABLE int trashCount() const;
     // Empty string on success, or why not.
     Q_INVOKABLE QString rename(const QString &path, const QString &name);
+    // Replacing `find` with `replace` in the names of items in one folder,
+    // as a regular expression when `regex` (\1 is its first group):
+    // {count, example, problem}, how many names it changes, the first as
+    // "old → new", or why it can't. Never looks at the drive.
+    Q_INVOKABLE QVariantMap renamePreview(const QStringList &paths, const QString &find, const QString &replace,
+                                          bool regex) const;
+    // Renames them so, as one change to undo, never over another item.
+    // Why not when none was renamed; once one was, empty, and what stopped
+    // the rest is said by failed().
+    Q_INVOKABLE QString renameAll(const QStringList &paths, const QString &find, const QString &replace, bool regex);
     // Where a name's extension begins, for renaming and "(copy)" names:
     // ".pdf" in "Report v1.2.pdf", ".tar.gz" kept whole. -1 for folders and
     // dotfiles, which have none.
@@ -421,6 +431,14 @@ protected:
 private:
     void startTransfer(const QStringList &paths, const QString &folder, Mode mode, bool releaseClipboard,
                        const QHash<QString, Choice> &choices = {}, bool duplicating = false);
+    // What renamePreview() and renameAll() would rename: each item whose
+    // name changes, with its new name. Empty, with `problem` saying why,
+    // when any new name can't be had.
+    static QList<std::pair<QString, QString>> planRenames(const QStringList &paths, const QString &find,
+                                                          const QString &replace, bool regex, QString *problem);
+    // Renames `path` to `name` beside it, never over another item: the step
+    // that undoes it, or none, with `error` saying why.
+    static std::optional<Step> renameOne(const QString &path, const QString &name, QString *error);
     // Remembers a change for undo, forgetting what was undone before it.
     static void remember(const Change &change);
     // Has every change remembered follow the items `job` made again under
