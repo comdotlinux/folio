@@ -14,7 +14,9 @@
 #include <QtConcurrent>
 
 #include <algorithm>
+#include <linux/fs.h>
 #include <random>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -4451,7 +4453,7 @@ private slots:
         QCOMPARE(QDir(dir.path()).entryList(QDir::Files), QStringList({"x-1.txt", "x-2.txt", "y-1.txt"}));
     }
 
-    void renameAllRefusesNamesTheDriveTakesForOne()
+    void renameAllKeepsNamesThatDifferInCaseApartWhereCaseCounts()
     {
         // Where case counts, a.txt and A.txt are two names.
         QTemporaryDir dir;
@@ -4463,17 +4465,51 @@ private slots:
         QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("problem").toString(), QString());
         QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("count").toInt(), 2);
 
-        // On a drive that takes them for one (exFAT), the second would be
-        // refused with the first already renamed. No such drive is to hand
-        // here, so a link stands in for one: the first item's name in
-        // capitals reaches that item, as it would there.
+        // Still so with a hard link named as the first item in capitals: it
+        // reaches that item, as the name would on a drive that takes the two
+        // for one, but it's an entry of its own in the folder.
         QCOMPARE(::link(QFile::encodeName(paths.first()).constData(),
                         QFile::encodeName(dir.filePath("A1.TXT")).constData()),
                  0);
+        QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("problem").toString(), QString());
+        QCOMPARE(ops.renameAll(paths, "\\d", "", true, false), QString());
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files, QDir::Name), QStringList({"A.txt", "A1.TXT", "a.txt"}));
+        QCOMPARE(contents(dir.filePath("a.txt")), QByteArray("1"));
+        QCOMPARE(contents(dir.filePath("A.txt")), QByteArray("2"));
+        QCOMPARE(contents(dir.filePath("A1.TXT")), QByteArray("1"));
+    }
+
+    void renameAllRefusesNamesTheDriveTakesForOne()
+    {
+        // On a drive that takes names differing only in case for one (exFAT),
+        // the second would be refused with the first already renamed. A
+        // folder that folds case, as ext4 and tmpfs can make, is one.
+        QTemporaryDir dir;
+        const auto folding = [&](const QString &name) {
+            if (!QDir(dir.path()).mkdir(name))
+                return false;
+            const int fd = ::open(QFile::encodeName(dir.filePath(name)).constData(), O_RDONLY | O_DIRECTORY);
+            int flags = 0;
+            bool set = fd >= 0 && ::ioctl(fd, FS_IOC_GETFLAGS, &flags) == 0;
+            flags |= FS_CASEFOLD_FL;
+            set = set && ::ioctl(fd, FS_IOC_SETFLAGS, &flags) == 0;
+            if (fd >= 0)
+                ::close(fd);
+            return set;
+        };
+        if (!folding("one"))
+            QSKIP("Needs a filesystem that folds case in a folder (ext4 or tmpfs with casefold).");
+        QDir one(dir.filePath("one"));
+        FileOps::forgetHistory();
+        write(one.filePath("a1.txt"), "1");
+        write(one.filePath("A2.txt"), "2");
+        QVERIFY(QFileInfo::exists(one.filePath("A1.TXT")));
+        const QStringList paths{one.filePath("a1.txt"), one.filePath("A2.txt")};
+        FileOps ops;
         const QString clash("Two items would be named A.txt.");
         QCOMPARE(ops.renamePreview(paths, "\\d", "", true, false).value("problem").toString(), clash);
         QCOMPARE(ops.renameAll(paths, "\\d", "", true, false), clash);
-        QCOMPARE(QDir(dir.path()).entryList(QDir::Files, QDir::Name), QStringList({"A1.TXT", "A2.txt", "a1.txt"}));
+        QCOMPARE(one.entryList(QDir::Files, QDir::Name), QStringList({"A2.txt", "a1.txt"}));
         QCOMPARE(ops.undoName(), QString());
 
         QCOMPARE(ops.renamePreview(paths, "\\d", "x", true, false).value("problem").toString(),
@@ -4484,23 +4520,20 @@ private slots:
 
         // The drive is asked with a name that has a letter to turn, past
         // one that has none, and with other letters where there's no a to z.
-        const auto linked = [](const QString &path, const QString &as) {
-            return ::link(QFile::encodeName(path).constData(), QFile::encodeName(as).constData()) == 0;
-        };
-        QTemporaryDir digits, cyrillic;
+        QVERIFY(folding("digits"));
+        QDir digits(dir.filePath("digits"));
         for (const char *name : {"123", "a-x.txt", "A-y.txt"})
             write(digits.filePath(name), name);
-        QVERIFY(linked(digits.filePath("a-x.txt"), digits.filePath("A-X.TXT")));
         QCOMPARE(ops.renamePreview({digits.filePath("123"), digits.filePath("a-x.txt"), digits.filePath("A-y.txt")},
                                    "-.", "", true, false)
                      .value("problem")
                      .toString(),
                  clash);
+        QVERIFY(folding("cyrillic"));
+        QDir cyrillic(dir.filePath("cyrillic"));
         write(cyrillic.filePath(QStringLiteral("файл1")), "1");
         write(cyrillic.filePath(QStringLiteral("ФАЙЛ2")), "2");
         const QStringList named{cyrillic.filePath(QStringLiteral("файл1")), cyrillic.filePath(QStringLiteral("ФАЙЛ2"))};
-        QCOMPARE(ops.renamePreview(named, "\\d", "", true, false).value("problem").toString(), QString());
-        QVERIFY(linked(named.first(), cyrillic.filePath(QStringLiteral("ФАЙЛ1"))));
         QCOMPARE(ops.renamePreview(named, "\\d", "", true, false).value("problem").toString(),
                  QStringLiteral("Two items would be named ФАЙЛ."));
     }

@@ -2244,7 +2244,9 @@ QString FileOps::rename(const QString &path, const QString &name) {
 // Whether the drive the items are on takes names that differ only in case
 // for one, as exFAT does: an item's own name, its case turned, then reaches
 // that item. A to z are turned, which every such drive heeds and not all
-// heed more; the other letters only in a name with none of those.
+// heed more; the other letters only in a name with none of those. A turned
+// name the folder lists says nothing, as a hard link where case counts does
+// reach the item too: such a drive lists only the name as stored.
 // shortcut: says no when no item's name has a letter to turn, and the drive
 // then refuses the second of such names partway; ask the drive itself once
 // there's a way to.
@@ -2255,12 +2257,17 @@ static bool caseBlind(const QStringList &paths) {
                 c = c.isLower() ? c.toUpper() : c.toLower();
         return name;
     };
+    // All in one folder, which planRenames() has made sure of.
+    const QStringList entries = QDir(QFileInfo(paths.first()).absolutePath())
+                                    .entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                                               QDir::Unsorted);
+    const QSet<QString> listed(entries.cbegin(), entries.cend());
     for (const QString &path : paths) {
         const QString name = QFileInfo(path).fileName();
         QString other = turned(name, false);
         if (other == name)
             other = turned(name, true);
-        if (other != name && sameItem(path, beside(path, other)))
+        if (other != name && !listed.contains(other) && sameItem(path, beside(path, other)))
             return true;
     }
     return false;
@@ -2288,6 +2295,14 @@ QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths
     // The pattern only ever makes a name; the item stays in its folder.
     QList<std::pair<QString, QString>> renames;
     QSet<QString> names, folded;
+    // Which two names differ only in case doesn't change the drive's answer,
+    // so it's asked once, at the first two.
+    std::optional<bool> blind;
+    const auto oneName = [&] {
+        if (!blind)
+            blind = caseBlind(paths);
+        return *blind;
+    };
     for (const QString &path : paths) {
         const QString old = QFileInfo(path).fileName();
         const QString part = searchedPart(path, withExtension);
@@ -2329,7 +2344,7 @@ QList<std::pair<QString, QString>> FileOps::planRenames(const QStringList &paths
         if (QFile::encodeName(name).size() > NAME_MAX)
             return refuse(tr("%1 is too long for a name.").arg(name));
         // Two that differ only in case are one name where the drive says so.
-        if (names.contains(name) || (folded.contains(name.toCaseFolded()) && caseBlind(paths)))
+        if (names.contains(name) || (folded.contains(name.toCaseFolded()) && oneName()))
             return refuse(tr("Two items would be named %1.").arg(name));
         names.insert(name);
         folded.insert(name.toCaseFolded());
